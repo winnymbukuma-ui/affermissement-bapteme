@@ -25,7 +25,7 @@ let promosAffermissement = [];
 let accuseTPData     = {};
 let encadrantsInscrits = [];
 let motDePasse       = "";
-let leconsGlobal     = []; //  Cache global des leçons pour accès au champ bloquee
+let leconsGlobal     = []; // ✅ Cache global des leçons pour accès au champ bloquee
 
 let currentMode         = '';
 let html5QrCode         = null;
@@ -1086,9 +1086,9 @@ function refreshDossiersList() {
             const leconObj = leconsGlobal.find(l => l.nom === s);
             const estBloquee = leconObj ? leconObj.bloquee : false;
             return `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px;border-bottom:1px solid #eee;">
-             <span><b>${s}</b>${estBloquee ? ' <span style="color:#dc3545;font-size:11px;">🔒 BLOQUÉE</span>' : ''}</span>
+             <span><b>${s}</b>${estBloquee ? ' <span style="color:#dc3545;font-size:11px;">BLOQUÉE</span>' : ''}</span>
              <div style="display:flex;gap:4px;">
-                 <button type="button" style="background:${estBloquee?'#28a745':'#dc3545'};color:white;border:none;border-radius:3px;padding:2px 6px;font-size:11px;" data-idx="${idx}" onclick="toggleBlocageLecon(parseInt(this.dataset.idx))">${estBloquee?'🔓 Débloquer':'🔒 Bloquer'}</button>
+                 <button type="button" style="background:${estBloquee?'#28a745':'#dc3545'};color:white;border:none;border-radius:3px;padding:2px 6px;font-size:11px;" data-idx="${idx}" onclick="toggleBlocageLecon(parseInt(this.dataset.idx))">${estBloquee?'Débloquer':'Bloquer'}</button>
                  <button type="button" style="background:#17a2b8;color:white;border:none;border-radius:3px;padding:2px 6px;font-size:12px;" data-idx="${idx}" onclick="renommerDossier(parseInt(this.dataset.idx))">✏️</button>
                  <button type="button" style="background:#dc3545;color:white;border:none;border-radius:3px;padding:2px 5px;" data-idx="${idx}" onclick="supprimerDossier(parseInt(this.dataset.idx))">✕</button>
              </div>
@@ -1125,7 +1125,7 @@ async function toggleBlocageLecon(idx) {
         // Mettre à jour l'objet local dans leconsGlobal
         const lObj = leconsGlobal.find(l => l.nom === nom);
         if(lObj) lObj.bloquee = nouvelEtat;
-        alert((nouvelEtat ? "🔒 Leçon bloquée" : "🔓 Leçon débloquée") + " : " + nom);
+        alert((nouvelEtat ? "Leçon bloquée" : "Leçon débloquée") + " : " + nom);
         refreshDossiersList();
     } catch(e) { alert("Erreur : " + e.message); }
 }
@@ -1225,8 +1225,8 @@ let participantCodeCote = '';
 function afficherSuggestionsCote() {
     const val = document.getElementById('recherche-cote-nom').value.trim().toLowerCase(); const box = document.getElementById('suggestions-cote');
     if(val.length < 1) return box.classList.add('hidden');
-    const res = getEtudiantsFiltres().filter(e => (e.nom+" "+e.prenom).toLowerCase().includes(val));
-    box.innerHTML = res.map(e => `<div class="suggestion-item" onclick="selectionnerCote('${e.code}', '${e.nom.replace(/'/g,"\\'")} ${e.prenom.replace(/'/g,"\\'")}')"><span>${e.nom.toUpperCase()} ${e.prenom}</span></div>`).join('');
+    const res = getEtudiantsFiltres().filter(e => e.code && e.code.toLowerCase().includes(val));
+    box.innerHTML = res.map(e => `<div class="suggestion-item" onclick="selectionnerCote('${e.code}', '${e.nom.replace(/'/g,"\\'")} ${e.prenom.replace(/'/g,"\\'")}')"><span>${e.code} — ${e.nom.toUpperCase()} ${e.prenom}</span></div>`).join('');
     box.classList.remove('hidden');
 }
 function selectionnerCote(code, nomAffichage) {
@@ -1240,38 +1240,41 @@ async function accuserReceptionTP() {
     if(!participantCodeCote) return alert("Veuillez sélectionner un participant d'abord !");
     let s = document.getElementById('select-session-cote').value; let sd = document.getElementById('select-sous-dossier-cote').value;
     if(!s || !sd) return alert("Sélectionnez une leçon et un sous-dossier de TP !");
-    
+
+    // ✅ RPC : 1 seul appel réseau au lieu de 4-5 (leçon + sous-dossier + participant + session + upsert)
     try {
-        // Trouver les IDs dans Supabase
-        const leconRows = await dbSelect('lecons_affermissement', { nom: s });
-        if(leconRows.length === 0) throw new Error("Leçon introuvable");
-        const { data: sdRows } = await db.from('sous_dossiers_cote').select('*').eq('lecon_id', leconRows[0].id).eq('nom', sd);
-        if(!sdRows || sdRows.length === 0) throw new Error("Sous-dossier introuvable");
-        const partRows = await dbSelect('participants_affermissement', { code: participantCodeCote });
-        if(partRows.length === 0) throw new Error("Participant introuvable");
-
-        // ✅ Session active depuis Supabase
         const activeSession = await getActiveSession();
-        let sessionId = null;
-        if(activeSession) {
-            const sessRows = await dbSelect('sessions_affermissement', { nom: activeSession });
-            if(sessRows.length > 0) sessionId = sessRows[0].id;
+
+        const { data, error } = await db.rpc('accuser_reception_tp', {
+            p_code: participantCodeCote,
+            p_lecon_nom: s,
+            p_sous_dossier_nom: sd,
+            p_session_nom: activeSession || null
+        });
+
+        if(error) { alert("Erreur : " + error.message); return; }
+
+        switch(data && data.status) {
+            case 'lecon_introuvable':
+                alert("Erreur : Leçon introuvable");
+                return;
+            case 'sous_dossier_introuvable':
+                alert("Erreur : Sous-dossier introuvable");
+                return;
+            case 'participant_introuvable':
+                alert("Erreur : Participant introuvable");
+                return;
+            case 'ok':
+                // Mise à jour locale
+                if(!accuseTPData[s]) accuseTPData[s] = {}; if(!accuseTPData[s][sd]) accuseTPData[s][sd] = [];
+                if(!accuseTPData[s][sd].includes(participantCodeCote)) accuseTPData[s][sd].push(participantCodeCote);
+                sauvegarderDonneesLocal();
+                alert("Accusé de réception enregistré !");
+                return;
+            default:
+                alert("Erreur : réponse inattendue du serveur.");
+                return;
         }
-
-        // ✅ UPSERT dans Supabase — côte avec accusé de réception
-        await db.from('cotes').upsert({
-            participant_id: partRows[0].id,
-            sous_dossier_id: sdRows[0].id,
-            session_id: sessionId,
-            accuse_reception: true,
-            updated_at: new Date().toISOString()
-        }, { onConflict: 'participant_id,sous_dossier_id,session_id' });
-
-        // Mise à jour locale
-        if(!accuseTPData[s]) accuseTPData[s] = {}; if(!accuseTPData[s][sd]) accuseTPData[s][sd] = [];
-        if(!accuseTPData[s][sd].includes(participantCodeCote)) accuseTPData[s][sd].push(participantCodeCote);
-        sauvegarderDonneesLocal();
-        alert("Accusé de réception enregistré !");
     } catch(e) { alert("Erreur : " + e.message); }
 }
 
@@ -1282,39 +1285,43 @@ async function validerCote() {
     let cote = document.getElementById('valeur-cote').value;
     // ✅ Session active depuis Supabase
     let activeSession = await getActiveSession();
-    
+
+    // ✅ RPC : 1 seul appel réseau au lieu de 4-5 (leçon + sous-dossier + participant + session + upsert)
     try {
-        // Trouver les IDs dans Supabase
-        const leconRows = await dbSelect('lecons_affermissement', { nom: s });
-        if(leconRows.length === 0) throw new Error("Leçon introuvable");
-        const { data: sdRows } = await db.from('sous_dossiers_cote').select('*').eq('lecon_id', leconRows[0].id).eq('nom', sd);
-        if(!sdRows || sdRows.length === 0) throw new Error("Sous-dossier introuvable");
-        const partRows = await dbSelect('participants_affermissement', { code: participantCodeCote });
-        if(partRows.length === 0) throw new Error("Participant introuvable");
+        const { data, error } = await db.rpc('valider_cote', {
+            p_code: participantCodeCote,
+            p_lecon_nom: s,
+            p_sous_dossier_nom: sd,
+            p_valeur: cote,
+            p_session_nom: activeSession || null
+        });
 
-        let sessionId = null;
-        if(activeSession) {
-            const sessRows = await dbSelect('sessions_affermissement', { nom: activeSession });
-            if(sessRows.length > 0) sessionId = sessRows[0].id;
+        if(error) { alert("Erreur : " + error.message); return; }
+
+        switch(data && data.status) {
+            case 'lecon_introuvable':
+                alert("Erreur : Leçon introuvable");
+                return;
+            case 'sous_dossier_introuvable':
+                alert("Erreur : Sous-dossier introuvable");
+                return;
+            case 'participant_introuvable':
+                alert("Erreur : Participant introuvable");
+                return;
+            case 'ok':
+                // Mise à jour locale
+                if(!cotesData[s]) cotesData[s] = {}; if(!cotesData[s][sd]) cotesData[s][sd] = [];
+                let list = cotesData[s][sd]; let idx = list.findIndex(c => c.code === participantCodeCote);
+                let entry = { code: participantCodeCote, cote: cote, session: activeSession };
+                if(idx >= 0) list[idx] = entry; else list.push(entry);
+                sauvegarderDonneesLocal();
+                alert("Cote enregistrée !");
+                document.getElementById('recherche-cote-nom').value = ""; document.getElementById('valeur-cote').value = ""; participantCodeCote = "";
+                return;
+            default:
+                alert("Erreur : réponse inattendue du serveur.");
+                return;
         }
-
-        // ✅ UPSERT dans Supabase — côte avec valeur
-        await db.from('cotes').upsert({
-            participant_id: partRows[0].id,
-            sous_dossier_id: sdRows[0].id,
-            session_id: sessionId,
-            valeur: cote,
-            updated_at: new Date().toISOString()
-        }, { onConflict: 'participant_id,sous_dossier_id,session_id' });
-
-        // Mise à jour locale
-        if(!cotesData[s]) cotesData[s] = {}; if(!cotesData[s][sd]) cotesData[s][sd] = [];
-        let list = cotesData[s][sd]; let idx = list.findIndex(c => c.code === participantCodeCote);
-        let entry = { code: participantCodeCote, cote: cote, session: activeSession };
-        if(idx >= 0) list[idx] = entry; else list.push(entry);
-        sauvegarderDonneesLocal();
-        alert("Cote enregistrée !");
-        document.getElementById('recherche-cote-nom').value = ""; document.getElementById('valeur-cote').value = ""; participantCodeCote = "";
     } catch(e) { alert("Erreur : " + e.message); }
 }
 
@@ -1359,161 +1366,69 @@ async function validerPresence(code) {
     let curSess = document.getElementById('select-session').value; 
     if(!curSess) return alert("Aucune session sélectionnée");
 
-    // ✅ MODE MERCREDI : traitement regroupé côté serveur (1 seul appel réseau via RPC)
-    // Les modes affermissement et bapteme ne sont PAS touchés — logique inchangée plus bas.
-    if(currentMode === 'mercredi') {
-        try {
-            const now = new Date();
-            const jour = now.getDay();
-            const diffVersLundi = (jour === 0) ? -6 : 1 - jour;
-            const lundi = new Date(now); lundi.setDate(now.getDate() + diffVersLundi);
-            const mercredi = new Date(lundi); mercredi.setDate(lundi.getDate() + 2);
-            const dateISO = mercredi.getFullYear() + '-' +
-                             String(mercredi.getMonth()+1).padStart(2,'0') + '-' +
-                             String(mercredi.getDate()).padStart(2,'0');
-
-            const { data, error } = await db.rpc('valider_presence_mercredi', {
-                p_code: code,
-                p_lecon_nom: curSess,
-                p_encadrant_prenom: encadrantActuel,
-                p_date_presence: dateISO
-            });
-
-            if(error) { alert("Erreur présence : " + error.message); return; }
-
-            switch(data && data.status) {
-                case 'code_inconnu':
-                    alert(" Code Inconnu ! Ce code n'existe pas dans la base de données.");
-                    return;
-                case 'lecon_introuvable':
-                    alert("Erreur présence : Leçon introuvable dans la base. Vérifiez que la leçon existe.");
-                    return;
-                case 'bloquee':
-                    alert("🔒 Cette leçon est bloquée. Aucune présence ne peut être enregistrée.\nContactez l'administrateur pour la débloquer.");
-                    return;
-                case 'deja_prise':
-                    alert("ℹ️ " + data.nom.toUpperCase() + " " + data.prenom + "\n\nPrésence déjà prise pour aujourd'hui.\n(Si ce n'est pas normal, vérifiez le relevé individuel.)");
-                    return;
-                case 'ok':
-                    if(html5QrCode) { 
-                        try { html5QrCode.stop(); document.getElementById('btn-start').style.display='block'; document.getElementById('btn-stop').style.display='none'; } catch(e2){} 
-                    }
-                    alert("✔ Présence validée : " + data.nom.toUpperCase() + " " + data.prenom);
-                    document.getElementById('code-manuel').value = "";
-                    return;
-                default:
-                    alert("Erreur présence : réponse inattendue du serveur.");
-                    return;
-            }
-        } catch(e) { alert("Erreur présence : " + e.message); return; }
-    }
-
-    let activePromo = (currentMode === 'affermissement') ? (await getActiveSession()) : '';
-
+    // ✅ RPC pour les 3 modes (mercredi, bapteme, affermissement) : 1 seul appel réseau au lieu de 6-7
     try {
-        // ✅ Chercher le participant directement dans Supabase
-        // .trim() sur la comparaison pour éviter les espaces CHAR(4) de PostgreSQL
-        const partTable = currentMode === 'bapteme' ? 'participants_bapteme' : 'participants_affermissement';
-        const { data: partRows } = await db.from(partTable).select('*').ilike('code', code.trim()).limit(1);
-        if(!partRows || partRows.length === 0) {
-            alert(" Code Inconnu ! Ce code n'existe pas dans la base de données.");
-            return;
-        }
-        const etu = partRows[0];
-
-        // Vérification session filtrée (affermissement seulement) — depuis Supabase
-        if(currentMode === 'affermissement' && filtreAdminPromo !== "ALL") {
-            const sessFiltre = await dbSelect('sessions_affermissement', { nom: filtreAdminPromo });
-            if(sessFiltre.length > 0) {
-                const pivot = await dbSelect('participant_sessions', { participant_id: etu.id, session_id: sessFiltre[0].id });
-                if(pivot.length === 0) return alert("Ce participant n'appartient pas à la session filtrée (" + filtreAdminPromo + ").");
-            }
-        }
-
-        // Trouver l'ID de la leçon dans Supabase — filtrer par type pour éviter conflits de nom
-        const leconTable = currentMode === 'bapteme' ? 'lecons_bapteme' : 'lecons_affermissement';
-        const presTable2 = currentMode === 'mercredi' ? 'presences_mercredi' : (currentMode === 'bapteme' ? 'presences_bapteme' : 'presences_affermissement');
-        let leconRows;
-        if(currentMode === 'mercredi') {
-            const { data: lr } = await db.from('lecons_affermissement').select('*').eq('nom', curSess).eq('type', 'mercredi').limit(1);
-            leconRows = lr || [];
-            if(leconRows.length === 0) {
-                const { data: lr2 } = await db.from('lecons_affermissement').select('*').eq('nom', curSess).limit(1);
-                leconRows = lr2 || [];
-            }
-        } else if(currentMode === 'affermissement') {
-            // Chercher uniquement dans les leçons de présence
-            const { data: lr } = await db.from(leconTable).select('*').eq('nom', curSess).neq('type', 'cote').limit(1);
-            leconRows = lr || [];
-            // Fallback : si pas trouvé avec filtre type, chercher sans filtre (leçons sans type)
-            if(leconRows.length === 0) {
-                const { data: lr2 } = await db.from(leconTable).select('*').eq('nom', curSess).is('type', null).limit(1);
-                leconRows = lr2 || [];
-            }
-        } else {
-            leconRows = await dbSelect(leconTable, { nom: curSess });
-        }
-        if(leconRows.length === 0) throw new Error("Leçon introuvable dans la base. Vérifiez que la leçon existe.");
-
-        // ✅ VÉRIFIER SI LA LEÇON EST BLOQUÉE
-        if(leconRows[0].bloquee === true) {
-            alert(" Cette leçon est bloquée. Aucune présence ne peut être enregistrée.\nContactez l'administrateur pour la débloquer.");
-            return;
-        }
-
-        // Trouver l'ID encadrant
-        const encRows = await dbSelect('encadrants', { prenom: encadrantActuel });
-        const encId = encRows.length > 0 ? encRows[0].id : null;
-
-        // ✅ CORRECTION DATE : utiliser la date locale, pas UTC
         const now = new Date();
-        let dateISO = now.getFullYear() + '-' + 
-                        String(now.getMonth() + 1).padStart(2, '0') + '-' + 
-                        String(now.getDate()).padStart(2, '0');
-        // En mode mercredi : forcer la date au mercredi de la semaine courante
+        let dateISO = now.getFullYear() + '-' +
+                      String(now.getMonth() + 1).padStart(2, '0') + '-' +
+                      String(now.getDate()).padStart(2, '0');
+
+        let rpcName, params;
+
         if(currentMode === 'mercredi') {
-            const jour = now.getDay(); // 0=dim, 3=mer, 6=sam
+            // En mode mercredi : forcer la date au mercredi de la semaine courante
+            const jour = now.getDay();
             const diffVersLundi = (jour === 0) ? -6 : 1 - jour;
             const lundi = new Date(now); lundi.setDate(now.getDate() + diffVersLundi);
             const mercredi = new Date(lundi); mercredi.setDate(lundi.getDate() + 2);
             dateISO = mercredi.getFullYear() + '-' +
                       String(mercredi.getMonth()+1).padStart(2,'0') + '-' +
                       String(mercredi.getDate()).padStart(2,'0');
+            rpcName = 'valider_presence_mercredi';
+            params = { p_code: code, p_lecon_nom: curSess, p_encadrant_prenom: encadrantActuel, p_date_presence: dateISO };
+        } else if(currentMode === 'bapteme') {
+            rpcName = 'valider_presence_bapteme';
+            params = { p_code: code, p_lecon_nom: curSess, p_encadrant_prenom: encadrantActuel, p_date_presence: dateISO };
+        } else {
+            const activePromo = await getActiveSession();
+            rpcName = 'valider_presence_affermissement';
+            params = {
+                p_code: code, p_lecon_nom: curSess, p_encadrant_prenom: encadrantActuel, p_date_presence: dateISO,
+                p_filtre_promo: filtreAdminPromo || null, p_active_promo: activePromo || null
+            };
         }
 
-        // Trouver l'ID session active
-        let sessionId = null;
-        if(currentMode === 'affermissement' && activePromo) {
-            const sessRows = await dbSelect('sessions_affermissement', { nom: activePromo });
-            if(sessRows.length > 0) sessionId = sessRows[0].id;
-        }
+        const { data, error } = await db.rpc(rpcName, params);
 
-        // ✅ INSÉRER dans Supabase
-        const presTable = currentMode === 'mercredi' ? 'presences_mercredi' : (currentMode === 'bapteme' ? 'presences_bapteme' : 'presences_affermissement');
-        const presData = { participant_id: etu.id, lecon_id: leconRows[0].id, date_presence: dateISO, encadrant_id: encId };
-        if(currentMode === 'affermissement') presData.session_id = sessionId;
-        if(currentMode === 'mercredi' && sessionId) presData.session_id = sessionId;
+        if(error) { alert("Erreur présence : " + error.message); return; }
 
-        const { error } = await db.from(presTable).insert(presData);
-        
-        if(error) {
-            if(error.code === '23505') {
-                // Présence déjà enregistrée aujourd'hui — message clair
-                alert(" " + etu.nom.toUpperCase() + " " + etu.prenom + "\n\nPrésence déjà prise pour aujourd'hui.\n(Si ce n'est pas normal, vérifiez le relevé individuel.)");
-            } else {
-                alert("Erreur présence : " + error.message);
-            }
-            return;
+        switch(data && data.status) {
+            case 'code_inconnu':
+                alert(" Code Inconnu ! Ce code n'existe pas dans la base de données.");
+                return;
+            case 'lecon_introuvable':
+                alert("Erreur présence : Leçon introuvable dans la base. Vérifiez que la leçon existe.");
+                return;
+            case 'bloquee':
+                alert(" Cette leçon est bloquée. Aucune présence ne peut être enregistrée.\nContactez l'administrateur pour la débloquer.");
+                return;
+            case 'hors_session':
+                alert("Ce participant n'appartient pas à la session filtrée (" + filtreAdminPromo + ").");
+                return;
+            case 'deja_prise':
+                alert("ℹ " + data.nom.toUpperCase() + " " + data.prenom + "\n\nPrésence déjà prise pour aujourd'hui.\n(Si ce n'est pas normal, vérifiez le relevé individuel.)");
+                return;
+            case 'ok':
+                if(html5QrCode) { 
+                    try { html5QrCode.stop(); document.getElementById('btn-start').style.display='block'; document.getElementById('btn-stop').style.display='none'; } catch(e2){} 
+                }
+                alert("✔ Présence validée : " + data.nom.toUpperCase() + " " + data.prenom);
+                document.getElementById('code-manuel').value = "";
+                return;
+            default:
+                alert("Erreur présence : réponse inattendue du serveur.");
+                return;
         }
-
-        // Arrêter le scanner après scan réussi
-        if(html5QrCode) { 
-            try { html5QrCode.stop(); document.getElementById('btn-start').style.display='block'; document.getElementById('btn-stop').style.display='none'; } catch(e2){} 
-        }
-        
-        alert(" Présence validée : " + etu.nom.toUpperCase() + " " + etu.prenom);
-        document.getElementById('code-manuel').value = "";
-        
     } catch(e) {
         alert("Erreur présence : " + e.message);
     }
@@ -1612,7 +1527,7 @@ function genererReleve(code) {
 function genererReleveCote(code) {
     const etu = etudiants.find(e => e.code === code); if(!etu) return;
     let ph = etu.photo ? `<img src="${etu.photo}" class="releve-photo" onclick="ouvrirLightbox('${etu.photo}', '${etu.nom.toUpperCase()} ${etu.prenom}')">` : '';
-    let html = `<div class="releve-card"><div class="releve-header"><h3> RELEVÉ INDIVIDUEL - COTES & TP</h3>${ph}${genererInfoEditable(etu)}<p class="nom-eleve">${etu.nom.toUpperCase()} ${etu.prenom}</p><div style="background:#006070;color:white;display:inline-block;padding:6px 16px;border-radius:8px;font-size:1.3em;letter-spacing:6px;font-weight:bold;margin:8px 0;"> ${etu.code}</div></div><h4 style="color:#006070;"> Détail par TP :</h4>`;
+    let html = `<div class="releve-card"><div class="releve-header"><h3> RELEVÉ INDIVIDUEL - COTES & TP</h3>${ph}${genererInfoEditable(etu)}<p class="nom-eleve">${etu.nom.toUpperCase()} ${etu.prenom}</p><div style="background:#006070;color:white;display:inline-block;padding:6px 16px;border-radius:8px;font-size:1.3em;letter-spacing:6px;font-weight:bold;margin:8px 0;"> ${etu.code}</div></div><h4 style="color:#006070;">Détail par TP :</h4>`;
     sessionsCotes.forEach(st => {
         html += `<div style="background:#fff;border:1px solid #ddd;padding:8px;border-radius:5px;margin:5px 0;"><b style="color:#006070;">${st.nom}</b>`;
         if(st.sous && st.sous.length > 0) {
@@ -1828,7 +1743,10 @@ function ouvrirVueGlobaleCote() {
                 let gradesCount = 0;
                 st.sous.forEach(sd => {
                     let coteVal = ""; if(cotesData[st.nom] && cotesData[st.nom][sd]) { let cObj = cotesData[st.nom][sd].find(c => c.code === etu.code); if(cObj && cObj.cote) { coteVal = cObj.cote; gradesCount++; totalGradesGlobal++; } }
-                    html += `<td><b>${coteVal}</b></td>`;
+                    // ✅ Si pas de côte mais accusé de réception → afficher "AR"
+                    let cellTxt = coteVal;
+                    if(!cellTxt && accuseTPData[st.nom] && accuseTPData[st.nom][sd] && accuseTPData[st.nom][sd].includes(etu.code)) { cellTxt = "AR"; }
+                    html += `<td><b>${cellTxt}</b></td>`;
                 });
                 let pct = Math.round((gradesCount / st.sous.length) * 100); html += `<td class="excel-total" style="${getCouleurPourcentage(pct)}"><b>${pct}%</b></td>`;
             }
