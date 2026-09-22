@@ -1225,7 +1225,7 @@ let participantCodeCote = '';
 function afficherSuggestionsCote() {
     const val = document.getElementById('recherche-cote-nom').value.trim().toLowerCase(); const box = document.getElementById('suggestions-cote');
     if(val.length < 1) return box.classList.add('hidden');
-    const res = getEtudiantsFiltres().filter(e => e.code && e.code.toLowerCase().includes(val));
+    const res = getEtudiantsFiltres().filter(e => (e.code && e.code.toLowerCase().includes(val)) || (e.nom+" "+e.prenom).toLowerCase().includes(val));
     box.innerHTML = res.map(e => `<div class="suggestion-item" onclick="selectionnerCote('${e.code}', '${e.nom.replace(/'/g,"\\'")} ${e.prenom.replace(/'/g,"\\'")}')"><span>${e.code} — ${e.nom.toUpperCase()} ${e.prenom}</span></div>`).join('');
     box.classList.remove('hidden');
 }
