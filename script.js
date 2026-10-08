@@ -1086,9 +1086,9 @@ function refreshDossiersList() {
             const leconObj = leconsGlobal.find(l => l.nom === s);
             const estBloquee = leconObj ? leconObj.bloquee : false;
             return `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px;border-bottom:1px solid #eee;">
-             <span><b>${s}</b>${estBloquee ? ' <span style="color:#dc3545;font-size:11px;">BLOQUÉE</span>' : ''}</span>
+             <span><b>${s}</b>${estBloquee ? ' <span style="color:#dc3545;font-size:11px;">🔒 BLOQUÉE</span>' : ''}</span>
              <div style="display:flex;gap:4px;">
-                 <button type="button" style="background:${estBloquee?'#28a745':'#dc3545'};color:white;border:none;border-radius:3px;padding:2px 6px;font-size:11px;" data-idx="${idx}" onclick="toggleBlocageLecon(parseInt(this.dataset.idx))">${estBloquee?'Débloquer':'Bloquer'}</button>
+                 <button type="button" style="background:${estBloquee?'#28a745':'#dc3545'};color:white;border:none;border-radius:3px;padding:2px 6px;font-size:11px;" data-idx="${idx}" onclick="toggleBlocageLecon(parseInt(this.dataset.idx))">${estBloquee?'🔓 Débloquer':'🔒 Bloquer'}</button>
                  <button type="button" style="background:#17a2b8;color:white;border:none;border-radius:3px;padding:2px 6px;font-size:12px;" data-idx="${idx}" onclick="renommerDossier(parseInt(this.dataset.idx))">✏️</button>
                  <button type="button" style="background:#dc3545;color:white;border:none;border-radius:3px;padding:2px 5px;" data-idx="${idx}" onclick="supprimerDossier(parseInt(this.dataset.idx))">✕</button>
              </div>
@@ -1125,7 +1125,7 @@ async function toggleBlocageLecon(idx) {
         // Mettre à jour l'objet local dans leconsGlobal
         const lObj = leconsGlobal.find(l => l.nom === nom);
         if(lObj) lObj.bloquee = nouvelEtat;
-        alert((nouvelEtat ? "Leçon bloquée" : "Leçon débloquée") + " : " + nom);
+        alert((nouvelEtat ? "🔒 Leçon bloquée" : "🔓 Leçon débloquée") + " : " + nom);
         refreshDossiersList();
     } catch(e) { alert("Erreur : " + e.message); }
 }
@@ -1225,6 +1225,7 @@ let participantCodeCote = '';
 function afficherSuggestionsCote() {
     const val = document.getElementById('recherche-cote-nom').value.trim().toLowerCase(); const box = document.getElementById('suggestions-cote');
     if(val.length < 1) return box.classList.add('hidden');
+    // ✅ Recherche par code OU par nom/prénom
     const res = getEtudiantsFiltres().filter(e => (e.code && e.code.toLowerCase().includes(val)) || (e.nom+" "+e.prenom).toLowerCase().includes(val));
     box.innerHTML = res.map(e => `<div class="suggestion-item" onclick="selectionnerCote('${e.code}', '${e.nom.replace(/'/g,"\\'")} ${e.prenom.replace(/'/g,"\\'")}')"><span>${e.code} — ${e.nom.toUpperCase()} ${e.prenom}</span></div>`).join('');
     box.classList.remove('hidden');
@@ -1410,13 +1411,13 @@ async function validerPresence(code) {
                 alert("Erreur présence : Leçon introuvable dans la base. Vérifiez que la leçon existe.");
                 return;
             case 'bloquee':
-                alert(" Cette leçon est bloquée. Aucune présence ne peut être enregistrée.\nContactez l'administrateur pour la débloquer.");
+                alert("🔒 Cette leçon est bloquée. Aucune présence ne peut être enregistrée.\nContactez l'administrateur pour la débloquer.");
                 return;
             case 'hors_session':
                 alert("Ce participant n'appartient pas à la session filtrée (" + filtreAdminPromo + ").");
                 return;
             case 'deja_prise':
-                alert("ℹ " + data.nom.toUpperCase() + " " + data.prenom + "\n\nPrésence déjà prise pour aujourd'hui.\n(Si ce n'est pas normal, vérifiez le relevé individuel.)");
+                alert("ℹ️ " + data.nom.toUpperCase() + " " + data.prenom + "\n\nPrésence déjà prise pour aujourd'hui.\n(Si ce n'est pas normal, vérifiez le relevé individuel.)");
                 return;
             case 'ok':
                 if(html5QrCode) { 
@@ -1527,7 +1528,7 @@ function genererReleve(code) {
 function genererReleveCote(code) {
     const etu = etudiants.find(e => e.code === code); if(!etu) return;
     let ph = etu.photo ? `<img src="${etu.photo}" class="releve-photo" onclick="ouvrirLightbox('${etu.photo}', '${etu.nom.toUpperCase()} ${etu.prenom}')">` : '';
-    let html = `<div class="releve-card"><div class="releve-header"><h3> RELEVÉ INDIVIDUEL - COTES & TP</h3>${ph}${genererInfoEditable(etu)}<p class="nom-eleve">${etu.nom.toUpperCase()} ${etu.prenom}</p><div style="background:#006070;color:white;display:inline-block;padding:6px 16px;border-radius:8px;font-size:1.3em;letter-spacing:6px;font-weight:bold;margin:8px 0;"> ${etu.code}</div></div><h4 style="color:#006070;">Détail par TP :</h4>`;
+    let html = `<div class="releve-card"><div class="releve-header"><h3> RELEVÉ INDIVIDUEL - COTES & TP</h3>${ph}${genererInfoEditable(etu)}<p class="nom-eleve">${etu.nom.toUpperCase()} ${etu.prenom}</p><div style="background:#006070;color:white;display:inline-block;padding:6px 16px;border-radius:8px;font-size:1.3em;letter-spacing:6px;font-weight:bold;margin:8px 0;"> ${etu.code}</div></div><h4 style="color:#006070;">📝 Détail par TP :</h4>`;
     sessionsCotes.forEach(st => {
         html += `<div style="background:#fff;border:1px solid #ddd;padding:8px;border-radius:5px;margin:5px 0;"><b style="color:#006070;">${st.nom}</b>`;
         if(st.sous && st.sous.length > 0) {
@@ -1915,9 +1916,75 @@ async function telechargerExcel() {
         XLSX.utils.book_append_sheet(wb, ws, "Suivi Présences");
         XLSX.writeFile(wb, "Suivi_General_Presences.xlsx");
 
+    } else if(data.type === 'cote') {
+        // ── Export Excel pour le mode côte (par TP) ──
+        let totalSousDossiersGlobalCount = 0;
+        sessionsCotes.forEach(st => { if(st.sous && st.sous.length > 0) totalSousDossiersGlobalCount += st.sous.length; });
+
+        // ── En-têtes sur 2 lignes : nom de la leçon, puis chaque sous-dossier + % ──
+        const headerRow1 = ['N°', 'PRENOMS', 'NOMS'];
+        const headerRow2 = ['', '', ''];
+        sessionsCotes.forEach(st => {
+            if(!st.sous || st.sous.length === 0) {
+                headerRow1.push(st.nom.toUpperCase(), st.nom.toUpperCase());
+                headerRow2.push('-', '%');
+            } else {
+                st.sous.forEach(sd => { headerRow1.push(st.nom.toUpperCase()); headerRow2.push(sd); });
+                headerRow1.push(st.nom.toUpperCase());
+                headerRow2.push('%');
+            }
+        });
+        headerRow1.push('GLOBAL'); headerRow2.push('%');
+
+        const rows = [headerRow1, headerRow2];
+
+        // ── Une ligne par participant ──
+        let num = 1;
+        const tousEtudiants = [...data.tousEtudiants].sort((a,b) => a.prenom.localeCompare(b.prenom));
+        tousEtudiants.forEach(etu => {
+            const row = [num++, etu.prenom.toUpperCase(), etu.nom.toUpperCase() + (etu.postnom?(' '+etu.postnom):'')];
+            let totalGradesGlobal = 0;
+            sessionsCotes.forEach(st => {
+                if(!st.sous || st.sous.length === 0) { row.push('', '0%'); } else {
+                    let gradesCount = 0;
+                    st.sous.forEach(sd => {
+                        let coteVal = ""; if(cotesData[st.nom] && cotesData[st.nom][sd]) { let cObj = cotesData[st.nom][sd].find(c => c.code === etu.code); if(cObj && cObj.cote) { coteVal = cObj.cote; gradesCount++; totalGradesGlobal++; } }
+                        let cellTxt = coteVal;
+                        if(!cellTxt && accuseTPData[st.nom] && accuseTPData[st.nom][sd] && accuseTPData[st.nom][sd].includes(etu.code)) { cellTxt = "AR"; }
+                        row.push(cellTxt);
+                    });
+                    const pct = Math.round((gradesCount / st.sous.length) * 100);
+                    row.push(pct + '%');
+                }
+            });
+            const pctGlobal = totalSousDossiersGlobalCount > 0 ? Math.round((totalGradesGlobal/totalSousDossiersGlobalCount)*100) : 0;
+            row.push(pctGlobal + '%');
+            rows.push(row);
+        });
+
+        // ── Ligne TOTAL participants ──
+        const ligneTotal = ['', '', 'TOTAL : ' + tousEtudiants.length + ' participant(s)'];
+        sessionsCotes.forEach(st => { const n = (st.sous && st.sous.length) || 1; for(let i=0;i<n;i++) ligneTotal.push(''); ligneTotal.push((st.sous && st.sous.length) || 0); });
+        ligneTotal.push('');
+        rows.push(ligneTotal);
+
+        const ws = XLSX.utils.aoa_to_sheet(rows);
+        ws['!cols'] = [{wch:5},{wch:18},{wch:22}, ...headerRow1.slice(3).map(()=>({wch:10}))];
+        // Fusionner les cellules d'en-tête par leçon
+        ws['!merges'] = ws['!merges'] || [];
+        let colIdx = 3;
+        sessionsCotes.forEach(st => {
+            const span = ((st.sous && st.sous.length) || 1) + 1;
+            ws['!merges'].push({ s: { r:0, c:colIdx }, e: { r:0, c:colIdx+span-1 } });
+            colIdx += span;
+        });
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Suivi Cotes");
+        XLSX.writeFile(wb, "Suivi_General_Cotes.xlsx");
+
     } else {
-        // Export simple pour le mode côte (par TP)
-        alert("Export Excel disponible uniquement pour le suivi des présences pour le moment.");
+        alert("Export Excel non disponible pour ce mode.");
     }
 }
 
