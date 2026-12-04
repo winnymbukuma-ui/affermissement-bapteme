@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administration – La Maison de Miséricorde</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f4f7f9;color:#222}
+[hidden]{display:none!important}
+button{background:#17a2b8;color:#fff;border:0;border-radius:6px;padding:8px 12px;font-weight:bold;cursor:pointer}
+button.r{background:#dc3545}input,select{padding:8px;border:1px solid #ccc;border-radius:6px;font-size:14px}
+.box{max-width:340px;margin:12vh auto;background:#fff;padding:24px;border-radius:12px;box-shadow:0 2px 12px #0002;display:grid;gap:10px}
+.box h2,header b{color:#006070;margin:0}.err{color:#dc3545;margin:0;font-size:13px}
+header{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#fff;padding:10px 14px;border-bottom:3px solid #006070}
+header span{font-size:12px;color:#666;flex:1;text-align:right}
+.bar{display:flex;gap:8px;flex-wrap:wrap;padding:12px}.bar input{flex:1;min-width:200px}
+#cnt{padding:0 14px 8px;font-size:13px;color:#555}
+.tw{overflow-x:auto;padding:0 12px 20px}table{border-collapse:collapse;width:100%;background:#fff;font-size:13px}
+th{background:#006070;color:#fff;text-align:left;position:sticky;top:0}th,td{padding:7px 9px;border-bottom:1px solid #e3e8ec;white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:#e8f4f8}
+.modal{position:fixed;inset:0;background:#0007;display:flex;justify-content:center;align-items:flex-start;overflow:auto;padding:14px;z-index:5}
+.card{background:#fff;border-radius:12px;padding:18px;width:100%;max-width:720px;position:relative}
+.card h3{margin:0 30px 10px 0;color:#006070}.card h4{margin:16px 0 8px;color:#006070}
+.x{position:absolute;top:10px;right:10px;background:#6c757d}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;font-size:13px}.grid b{color:#006070}
+.pr{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 0;border-bottom:1px solid #eee}
+.grid label{display:grid;gap:3px}.pr label{display:flex;gap:4px;align-items:center;font-size:13px}table.m{margin:6px 0}
+.tag{background:#ffc107;color:#000;border-radius:10px;padding:2px 8px;font-size:11px;font-weight:bold}
+</style>
+</head>
+<body>
+
+<div id="login" class="box" hidden>
+  <h2>Administration</h2>
+  <input id="em" type="email" placeholder="E-mail" autocomplete="username">
+  <input id="pw" type="password" placeholder="Mot de passe" autocomplete="current-password" onkeydown="if(event.key==='Enter')connexion()">
+  <button onclick="connexion()">Se connecter</button>
+  <p id="lerr" class="err"></p>
+</div>
+
+<div id="app" hidden>
+  <header><b>Administration</b><span id="who"></span><button onclick="deco()">Déconnexion</button></header>
+  <div class="bar"><button onclick="onglet('ins')">Inscrits</button><button onclick="onglet('dim')">Dimanches</button><button onclick="doublons()">Doublons</button><button onclick="vue('sessions')">Sessions</button><button onclick="vue('encadrants')">Encadrants</button><button onclick="vue('import')">Import</button><button onclick="vue('journal')">Journal</button></div>
+  <div id="ins"><div class="bar">
+    <input id="q" placeholder="Rechercher : nom, prénom, postnom, code, téléphone…" oninput="rendre()">
+    <select id="fm" onchange="rendre()"><option value="">Tous</option><option value="aff">Affermissement</option><option value="bap">Baptême</option></select>
+    <button onclick="exporter()">Excel</button>
+  </div>
+  <div id="cnt"></div>
+  <div class="tw"><table><thead><tr><th>Mode</th><th>Code</th><th>Prénom</th><th>Nom</th><th>Postnom</th><th>Téléphone</th><th>Adresse</th></tr></thead><tbody id="tb"></tbody></table></div></div>
+  <div id="dim" hidden>
+    <div class="bar"><label>Dimanche précédent <input type="date" id="d1"></label><label>Dimanche du jour <input type="date" id="d2"></label><button onclick="comparer()">Comparer</button></div>
+    <div id="dr" style="padding:0 12px 20px"></div>
+  </div>
+  <div id="plus" hidden style="padding:12px"></div>
+</div>
+
+<div id="fiche" class="modal" hidden>
+  <div class="card">
+    <button class="x" onclick="$('fiche').hidden=true">✕</button>
+    <h3 id="ft"></h3><div id="fd" class="grid"></div><h4>Coordonnées</h4><div id="fe" class="grid"></div><button onclick="saveInfo()">Enregistrer les coordonnées</button> <button class="r" onclick="fusion()">Fusionner dans un autre dossier…</button>
+    <h4>Présences</h4><div id="prs"></div>
+    <h4>Ajouter une présence (date passée possible)</h4>
+    <div class="pr"><select id="am" onchange="majL()"></select><select id="al"></select><input type="date" id="ad"><button onclick="ajout()">Ajouter</button></div>
+    <div id="tw"><h4>Travaux (côtes)</h4><div id="ct"></div><div class="pr"><select id="cs"></select><input id="cv" size="4" placeholder="côte"><label><input type="checkbox" id="ca"> AR</label><button onclick="addCote()">Ajouter / mettre à jour</button></div></div>
+  </div>
+</div>
+
+<script>
+const db = supabase.createClient("https://tloicqvixmmdudzizmbu.supabase.co", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRsb2ljcXZpeG1tZHVkeml6bWJ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgzMjk0MjIsImV4cCI6MjA5MzkwNTQyMn0.r4_bPNoF4_jsSH-x2jI27LH7bV580f3_11GFuvgSTB8");
+const $ = id => document.getElementById(id);
+const norm = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const T = { aff:'presences_affermissement', mer:'presences_mercredi', bap:'presences_bapteme' };
+const NM = { aff:'Affermissement', mer:'Mercredi', bap:'Baptême' };
+let P = [], LA = [], LB = [], SD = [], PM = new Map(), cur = null, DUP = null, ABS = [];
+
+async function tout(t) { // pagination réelle : aucune limite de 1000 lignes
+    let o = 0, r = [];
+    for (;;) {
+        const { data, error } = await db.from(t).select('*').order('id').range(o, o + 999);
+        if (error) throw error;
+        r = r.concat(data);
+        if (data.length < 1000) return r;
+        o += 1000;
+    }
+}
+
+async function connexion() {
+    const { error } = await db.auth.signInWithPassword({ email: $('em').value.trim(), password: $('pw').value });
+    if (error) { $('lerr').textContent = 'Connexion refusée : ' + error.message; return; }
+    demarrer();
+}
+async function deco() { await db.auth.signOut(); location.reload(); }
+
+async function demarrer() {
+    const { data: { session } } = await db.auth.getSession();
+    if (!session) { $('login').hidden = false; $('app').hidden = true; return; }
+    const { data: ok } = await db.rpc('est_admin');
+    if (!ok) {
+        await db.auth.signOut();
+        $('lerr').textContent = "Ce compte n'a pas accès à l'administration.";
+        $('login').hidden = false; return;
+    }
+    $('login').hidden = true; $('app').hidden = false; $('who').textContent = session.user.email;
+    charger();
+}
+
+async function charger() {
+    $('cnt').textContent = 'Chargement…';
+    try {
+        const [a, b, la, lb, sd] = await Promise.all([tout('participants_affermissement'), tout('participants_bapteme'), tout('lecons_affermissement'), tout('lecons_bapteme'), tout('sous_dossiers_cote')]);
+        LA = la; LB = lb; SD = sd;
+        P = a.map(x => ({ ...x, m:'aff' })).concat(b.map(x => ({ ...x, m:'bap' })));
+        P.forEach(x => x._h = norm([x.prenom, x.nom, x.postnom, x.code, x.telephone].join(' ')));
+        PM = new Map(P.map(x => [x.m + x.id, x]));
+        rendre();
+    } catch (e) { $('cnt').textContent = 'Erreur : ' + e.message; }
+}
+
+function filtre() {
+    const t = norm($('q').value).split(/\s+/).filter(Boolean), m = $('fm').value;
+    return P.filter(x => (!m || x.m === m) && t.every(w => x._h.includes(w)) && (!DUP || DUP.has(x.m + x.id)));
+}
+function rendre() {
+    const L = filtre();
+    $('cnt').textContent = (DUP ? 'DOUBLONS — ' : '') + L.length + ' sur ' + P.length + ' inscrit(s) (' + P.filter(x => x.m === 'aff').length + ' affermissement, ' + P.filter(x => x.m === 'bap').length + ' baptême)' + (L.length > 300 ? ' — 300 affichés, affine la recherche' : '');
+    $('tb').innerHTML = L.slice(0, 300).map(x => `<tr onclick="ouvrir('${x.m}','${x.id}')"><td>${x.m === 'aff' ? 'Affermissement' : 'Baptême'}</td><td>${esc(x.code)}</td><td>${esc(x.prenom)}</td><td>${esc(x.nom)}</td><td>${esc(x.postnom)}</td><td>${esc(x.telephone)}</td><td>${esc(x.adresse)}</td></tr>`).join('');
+}
+function exporter() {
+    const L = filtre().map(x => ({ Mode: x.m === 'aff' ? 'Affermissement' : 'Baptême', Code: x.code, Prénom: x.prenom, Nom: x.nom, Postnom: x.postnom || '', Téléphone: x.telephone || '', 'Tél. urgence': x.telephone_urgence || '', Adresse: x.adresse || '', 'État civil': x.etat_civil || '', Profession: x.profession || '' }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(L), 'Inscrits');
+    XLSX.writeFile(wb, 'Inscrits.xlsx');
+}
+
+const lecons = m => m === 'bap' ? LB : LA.filter(l => m === 'mer' ? l.type === 'mercredi' : (l.type !== 'mercredi' && l.type !== 'cote'));
+const opts = (m, sel) => lecons(m).map(l => `<option value="${l.id}" ${l.id === sel ? 'selected' : ''}>${esc(l.nom)}</option>`).join('');
+
+function ouvrir(m, id) {
+    cur = P.find(x => x.m === m && String(x.id) === id);
+    $('ft').textContent = `${cur.prenom} ${cur.nom} ${cur.postnom || ''}`;
+    $('fd').innerHTML = `<div><b>Mode :</b> ${m === 'aff' ? 'Affermissement' : 'Baptême'}</div><div><b>Code :</b> ${esc(cur.code)}</div>`;
+    $('fe').innerHTML = FLD.filter(([k]) => k in cur).map(([k, l]) => `<label><b>${l}</b><input data-k="${k}" value="${esc(cur[k])}"></label>`).join('');
+    const ms = m === 'bap' ? ['bap'] : ['aff', 'mer'];
+    $('am').innerHTML = ms.map(x => `<option value="${x}">${NM[x]}</option>`).join('');
+    majL(); $('ad').value = ''; $('fiche').hidden = false; presences(); travaux();
+}
+function majL() { $('al').innerHTML = opts($('am').value); }
+
+async function presences() {
+    let h = '';
+    for (const m of (cur.m === 'bap' ? ['bap'] : ['aff', 'mer'])) {
+        const { data, error } = await db.from(T[m]).select('*').eq('participant_id', cur.id).order('date_presence');
+        if (error) { h += `<p class="err">${NM[m]} : ${esc(error.message)}</p>`; continue; }
+        h += data.map(p => `<div class="pr" data-m="${m}" data-l="${p.lecon_id}" data-d="${p.date_presence}"><span class="tag">${NM[m]}</span><select class="l">${opts(m, p.lecon_id)}</select><input type="date" class="d" value="${p.date_presence}"><button onclick="modif(this)">Enregistrer</button><button class="r" onclick="suppr(this)">Retirer</button></div>`).join('');
+    }
+    $('prs').innerHTML = h || '<p>Aucune présence.</p>';
+}
+
+async function adm(a, m, l, d, nl, nd) {
+    const { data, error } = await db.rpc('admin_presence', { p_action: a, p_mode: m, p_participant: cur.id, p_lecon: l, p_date: d, p_new_lecon: nl || null, p_new_date: nd || null });
+    if (error) return alert('Erreur : ' + error.message);
+    if (data.status !== 'ok') return alert(data.status === 'doublon' ? 'Cette présence existe déjà.' : 'Refusé : ' + data.status);
+    presences();
+}
+function modif(b) { const r = b.parentNode; adm('update', r.dataset.m, r.dataset.l, r.dataset.d, r.querySelector('.l').value, r.querySelector('.d').value); }
+function suppr(b) { const r = b.parentNode; if (confirm('Retirer cette présence ?')) adm('delete', r.dataset.m, r.dataset.l, r.dataset.d); }
+function ajout() { const l = $('al').value, d = $('ad').value; if (!l || !d) return alert('Choisis une leçon et une date.'); adm('add', $('am').value, l, d); }
+
+const FLD = [['nom','Nom'],['postnom','Postnom'],['prenom','Prénom'],['telephone','Téléphone'],['telephone_urgence','Tél. urgence'],['adresse','Adresse'],['etat_civil','État civil'],['profession','Profession']];
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+async function saveInfo() {
+    const d = {};
+    document.querySelectorAll('#fe input').forEach(i => { if (i.value !== String(cur[i.dataset.k] ?? '')) d[i.dataset.k] = i.value; });
+    if (!Object.keys(d).length) return alert('Aucun changement.');
+    const { data, error } = await db.rpc('admin_participant', { p_mode: cur.m, p_id: cur.id, p_data: d });
+    if (error || data.status !== 'ok') return alert('Erreur : ' + (error ? error.message : data.status));
+    Object.assign(cur, d); cur._h = norm([cur.prenom, cur.nom, cur.postnom, cur.code, cur.telephone].join(' '));
+    $('ft').textContent = `${cur.prenom} ${cur.nom} ${cur.postnom || ''}`; rendre(); alert('Coordonnées enregistrées.');
+}
+
+const sdn = id => { const s = SD.find(x => x.id === id); if (!s) return '?'; const l = LA.find(x => x.id === s.lecon_id); return (l ? l.nom : '?') + ' — ' + s.nom; };
+async function travaux() {
+    $('tw').hidden = cur.m !== 'aff'; if (cur.m !== 'aff') return;
+    const { data, error } = await db.from('cotes').select('*').eq('participant_id', cur.id);
+    $('ct').innerHTML = error ? `<p class="err">${esc(error.message)}</p>` : (data.map(c => `<div class="pr" data-s="${c.sous_dossier_id}" data-x="${c.session_id || ''}"><span class="tag">${esc(sdn(c.sous_dossier_id))}</span><input class="v" size="4" value="${esc(c.valeur)}" placeholder="côte"><label><input type="checkbox" class="a" ${c.accuse_reception ? 'checked' : ''}> AR</label><button onclick="saveCote(this)">Enregistrer</button><button class="r" onclick="delCote(this)">Retirer</button></div>`).join('') || '<p>Aucun travail.</p>');
+    $('cs').innerHTML = SD.map(s => `<option value="${s.id}">${esc(sdn(s.id))}</option>`).join('');
+}
+async function cote(a, s, x, v, ar) {
+    const { data, error } = await db.rpc('admin_cote', { p_action: a, p_participant: cur.id, p_sd: s, p_session: x || null, p_valeur: v || null, p_ar: !!ar });
+    if (error || data.status !== 'ok') return alert('Erreur : ' + (error ? error.message : data.status));
+    travaux();
+}
+function saveCote(b) { const r = b.parentNode; cote('set', r.dataset.s, r.dataset.x, r.querySelector('.v').value, r.querySelector('.a').checked); }
+function delCote(b) { const r = b.parentNode; if (confirm('Retirer ce travail ?')) cote('delete', r.dataset.s, r.dataset.x); }
+function addCote() { if ($('cs').value) cote('set', $('cs').value, null, $('cv').value, $('ca').checked); }
+
+function onglet(t) {
+    $('ins').hidden = t !== 'ins'; $('dim').hidden = t !== 'dim'; $('plus').hidden = t !== 'plus';
+    if (t === 'dim' && !$('d2').value) { const d = new Date(); d.setDate(d.getDate() - d.getDay()); $('d2').value = iso(d); d.setDate(d.getDate() - 7); $('d1').value = iso(d); }
+}
+function doublons() {
+    onglet('ins');
+    if (DUP) { DUP = null; return rendre(); }
+    const g = {}; DUP = new Set();
+    P.forEach(x => { for (const k of [x.m + '|n|' + norm([x.prenom, x.nom, x.postnom].join(' ')).replace(/\s+/g, ' ').trim(), x.m + '|c|' + x.code]) (g[k] = g[k] || []).push(x); });
+    Object.values(g).filter(a => a.length > 1).forEach(a => a.forEach(x => DUP.add(x.m + x.id)));
+    $('q').value = ''; rendre();
+}
+
+async function pres(m, d) {
+    let o = 0, r = [];
+    for (;;) {
+        const { data, error } = await db.from(T[m]).select('participant_id').eq('date_presence', d).range(o, o + 999);
+        if (error) throw error; r = r.concat(data); if (data.length < 1000) return r; o += 1000;
+    }
+}
+async function comparer() {
+    const a = $('d1').value, b = $('d2').value; if (!a || !b) return;
+    $('dr').textContent = 'Chargement…';
+    try {
+        const R = {}; for (const d of [a, b]) for (const m of ['aff', 'mer', 'bap']) R[d + m] = await pres(m, d);
+        const S = d => { const s = new Set(); ['aff', 'mer', 'bap'].forEach(m => R[d + m].forEach(r => s.add((m === 'bap' ? 'bap' : 'aff') + r.participant_id))); return s; };
+        const SA = S(a), SB = S(b), diff = (X, Y) => [...X].filter(k => !Y.has(k));
+        const ligne = (n, x, y) => `<tr><td>${n}</td><td>${x}</td><td>${y}</td><td><b>${y - x > 0 ? '+' : ''}${y - x}${x ? ' (' + Math.round((y - x) * 100 / x) + '%)' : ''}</b></td></tr>`;
+        const nom = k => { const x = PM.get(k); return x ? [x.prenom, x.nom, x.postnom].filter(Boolean).join(' ') + (x.telephone ? ' · ' + x.telephone : '') : k; };
+        const L = (t, arr) => `<h4>${t} (${arr.length})</h4><div style="font-size:13px">${arr.map(k => '• ' + esc(nom(k))).join('<br>') || '—'}</div>`;
+        ABS = diff(SA, SB).map(k => PM.get(k)).filter(Boolean);
+        $('dr').innerHTML = `<table class="m"><thead><tr><th></th><th>${a}</th><th>${b}</th><th>Écart</th></tr></thead><tbody>${ligne('Affermissement', R[a + 'aff'].length, R[b + 'aff'].length)}${ligne('Mercredi', R[a + 'mer'].length, R[b + 'mer'].length)}${ligne('Baptême', R[a + 'bap'].length, R[b + 'bap'].length)}${ligne('Personnes distinctes', SA.size, SB.size)}</tbody></table>
+        ${L('Présents le ' + a + ' mais absents le ' + b, diff(SA, SB))} <button onclick="exportAbs()">Excel : liste à relancer</button>
+        ${L('Nouveaux le ' + b + ' (absents le ' + a + ')', diff(SB, SA))}`;
+    } catch (e) { $('dr').textContent = 'Erreur : ' + e.message; }
+}
+function exportAbs() {
+    const L = ABS.map(x => ({ Mode: x.m === 'aff' ? 'Affermissement' : 'Baptême', Code: x.code, Prénom: x.prenom, Nom: x.nom, Postnom: x.postnom || '', Téléphone: x.telephone || '' }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(L), 'A relancer'); XLSX.writeFile(wb, 'A_relancer.xlsx');
+}
+
+demarrer();
+</script>
+<script src="admin-plus.js"></script>
+</body>
+</html>
