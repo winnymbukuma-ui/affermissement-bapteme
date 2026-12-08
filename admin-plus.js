@@ -2,7 +2,7 @@
 const RP = async (f, a) => { const { data, error } = await db.rpc(f, a); if (error) { alert('Erreur : ' + error.message); return null; } return data; };
 const nomc = x => [x.prenom, x.nom, x.postnom].filter(Boolean).join(' ');
 const ok = d => d && d.status === 'ok' ? true : (d && alert('Refusé : ' + d.status), false);
-function vue(n) { onglet('plus'); ({ sessions: vSessions, encadrants: vEnc, import: vImport, journal: vJournal })[n](); }
+function vue(n) { onglet('plus'); ({ sessions: vSessions, encadrants: vEnc, import: vImport, journal: vJournal, seance: vSeance })[n](); }
 
 // ---- SESSIONS ----
 async function vSessions() {
@@ -74,4 +74,32 @@ async function fusion() {
     if (!k || k === cur) return alert('Dossier introuvable dans le même mode.');
     if (!confirm(`Fusionner ${nomc(cur)} (${cur.code}) DANS ${nomc(k)} (${k.code}) ?\nLe premier sera supprimé.`)) return;
     if (ok(await RP('admin_fusion', { p_mode: cur.m, p_keep: k.id, p_drop: cur.id }))) { $('fiche').hidden = true; await charger(); alert('Fusion terminée.'); }
+}
+
+// ---- DÉPLACER UNE SÉANCE ENTIÈRE ----
+function vSeance() {
+    $('plus').innerHTML = '<h4>Déplacer une séance entière</h4><p style="font-size:13px">Choisis le mode, la leçon, puis la date à déplacer : toutes ses présences passent à la nouvelle date (et/ou à une autre leçon). Les personnes qui ont déjà une présence à la destination sont ignorées.</p>' +
+        '<div class="pr"><select id="sm" onchange="majSM()"><option value="aff">Affermissement</option><option value="mer">Mercredi</option><option value="bap">Baptême</option></select><select id="sl" onchange="majSD()"></select><select id="sd"></select></div>' +
+        '<div class="pr"><label>Nouvelle date <input type="date" id="snd"></label><label>Nouvelle leçon <select id="snl"></select></label><button onclick="deplacer()">Déplacer</button></div><div id="sr" style="padding:6px 0"></div>';
+    majSM();
+}
+function majSM() { const m = $('sm').value; $('sl').innerHTML = opts(m); $('snl').innerHTML = '<option value="">(même leçon)</option>' + opts(m); majSD(); }
+async function majSD() {
+    const m = $('sm').value, l = $('sl').value, c = {}; let o = 0;
+    if (!l) { $('sd').innerHTML = '<option value="">Aucune leçon</option>'; return; }
+    for (;;) {
+        const { data, error } = await db.from(T[m]).select('date_presence').eq('lecon_id', l).range(o, o + 999);
+        if (error) { alert('Erreur : ' + error.message); return; }
+        data.forEach(r => c[r.date_presence] = (c[r.date_presence] || 0) + 1);
+        if (data.length < 1000) break; o += 1000;
+    }
+    $('sd').innerHTML = Object.keys(c).sort().map(d => `<option value="${d}">${d} — ${c[d]} présence(s)</option>`).join('') || '<option value="">Aucune présence</option>';
+}
+async function deplacer() {
+    const m = $('sm').value, l = $('sl').value, d = $('sd').value, nl = $('snl').value, nd = $('snd').value;
+    if (!l || !d || (!nl && !nd)) return alert('Choisis la séance à déplacer et une nouvelle date ou une nouvelle leçon.');
+    if (!confirm(`Déplacer toutes les présences du ${d}${nd ? ' vers le ' + nd : ''}${nl ? ' (leçon : ' + $('snl').selectedOptions[0].text + ')' : ''} ?`)) return;
+    const r = await RP('admin_deplacer_seance', { p_mode: m, p_lecon: l, p_date: d, p_new_lecon: nl || null, p_new_date: nd || null });
+    if (r && r.status === 'ok') { $('sr').innerHTML = `<b>${r.deplaces}</b> présence(s) déplacée(s)${r.ignores ? ` · <b>${r.ignores}</b> ignorée(s) (déjà présentes à la destination)` : ''}`; majSD(); }
+    else if (r) alert(r.status === 'identique' ? 'Rien à changer.' : 'Refusé : ' + r.status);
 }
