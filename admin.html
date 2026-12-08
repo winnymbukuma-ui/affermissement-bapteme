@@ -42,7 +42,7 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#e8f4f8}
 
 <div id="app" hidden>
   <header><b>Administration</b><span id="who"></span><button onclick="deco()">Déconnexion</button></header>
-  <div class="bar"><button onclick="onglet('ins')">Inscrits</button><button onclick="onglet('dim')">Dimanches</button><button onclick="doublons()">Doublons</button><button onclick="vue('sessions')">Sessions</button><button onclick="vue('encadrants')">Encadrants</button><button onclick="vue('import')">Import</button><button onclick="vue('journal')">Journal</button></div>
+  <div class="bar"><button onclick="onglet('ins')">Inscrits</button><button onclick="onglet('dim')">Dimanches</button><button onclick="doublons()">Doublons</button><button onclick="vue('seance')">Séances</button><button onclick="vue('sessions')">Sessions</button><button onclick="vue('encadrants')">Encadrants</button><button onclick="vue('import')">Import</button><button onclick="vue('journal')">Journal</button></div>
   <div id="ins"><div class="bar">
     <input id="q" placeholder="Rechercher : nom, prénom, postnom, code, téléphone…" oninput="rendre()">
     <select id="fm" onchange="rendre()"><option value="">Tous</option><option value="aff">Affermissement</option><option value="bap">Baptême</option></select>
